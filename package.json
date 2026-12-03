@@ -1,6 +1,6 @@
 {
   "name": "courtpulse",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "CourtPulse 테니스 클럽 매니저 (PWA + Android 래퍼)",
   "scripts": {

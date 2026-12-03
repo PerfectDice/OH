@@ -43,7 +43,7 @@ nav.tabs button.on{color:var(--acc);font-weight:700}
 }
 main{max-width:1120px;margin:0 auto;padding:16px}
 .grid{display:grid;gap:14px;grid-template-columns:1fr}
-@media (min-width:900px){.g2{grid-template-columns:1fr 1fr}.g12{grid-template-columns:5fr 7fr}}
+@media (min-width:700px){.g2{grid-template-columns:1fr 1fr}.g12{grid-template-columns:5fr 7fr}}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;box-shadow:var(--shadow);min-width:0}
 .card h2{font-size:16px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
 .card h3{font-size:14px;margin:14px 0 8px}
@@ -1241,6 +1241,12 @@ function testHook() { sendWebhook({ schema: 'courtpulse.ping.v1', club: S.settin
 /* =========================================================
    7. 시작
    ========================================================= */
+/* 폴더블 접기·펼치기, 화면 회전: 캔버스를 새 크기로 다시 그림 (안 하면 늘어나 흐려짐) */
+let _rzT = 0;
+window.addEventListener('resize', () => { clearTimeout(_rzT); _rzT = setTimeout(() => {
+  if ($('#rchart')) drawRatingChart();
+  const sp = $('#spec'); if (sp && sp.width !== sp.clientWidth * (window.devicePixelRatio || 1)) { try { drawSpectrum(); } catch (e) {} }
+}, 150); });
 /* 안드로이드 뒤로가기: 선수 상세 닫기 → 대진표 탭으로 → 두 번 누르면 종료 */
 let lastBack = 0;
 if (NATIVE && CAP.addListener) {
