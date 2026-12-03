@@ -191,7 +191,8 @@ function defaultState() {
     dues: { fee: 30000, paid: {} },
     settle: { court: 0, balls: 0, etc: 0, people: 0, account: '' },
     draft: { title: '정기 모임', courts: 3, rule: '6게임 노애드 (5:5 타이브레이크)', attendees: [], divCount: 1, divs: [], seed: 0 },
-    settings: { clubName: '우리 테니스 클럽', base: 1500, ntrpScale: 300, K: 32, provK: 48, provGames: 10, guestWeight: 0.5, margin: true, webhook: '', autoHook: false, lastBackup: null },
+    // 레이팅 기본값은 시즌 시뮬레이션(80시즌)으로 고른 값: K24(출렁임↓), 배치 12경기 K48, NTRP 1.0 = 250점(자기 신고 오차 감안)
+    settings: { eloVer: 2, clubName: '우리 테니스 클럽', base: 1500, ntrpScale: 250, K: 24, provK: 48, provGames: 12, guestWeight: 0.5, margin: true, webhook: '', autoHook: false, lastBackup: null },
     ui: { tab: 'draw', eventId: null, racketId: null, rankScope: 'member', rankPeriod: 'all', playerId: null, drawView: 'box', duesMonth: null }
   };
 }
@@ -200,7 +201,9 @@ function load() {
     const s = JSON.parse(localStorage.getItem(STORE_KEY));
     if (s && s.version === 2) {
       const d = defaultState();
-      return { ...d, ...s, settings: { ...d.settings, ...s.settings }, ui: { ...d.ui, ...s.ui }, draft: { ...d.draft, ...s.draft }, dues: { ...d.dues, ...s.dues }, settle: { ...d.settle, ...s.settle } };
+      // 예전 레이팅 설정(K32·NTRP300·배치10) 저장본은 새 기본값으로 올림 (레이팅은 매번 처음부터 다시 계산되므로 일관됨)
+      if (s.settings && (s.settings.eloVer || 1) < 2) { const n = d.settings; Object.assign(s.settings, { eloVer: 2, K: n.K, provK: n.provK, provGames: n.provGames, ntrpScale: n.ntrpScale }); }
+      return { ...d, ...s, settings: { ...d.settings, ...s.settings }, ui: { ...d.ui, ...s.ui, ntrpPending: null }, draft: { ...d.draft, ...s.draft }, dues: { ...d.dues, ...s.dues }, settle: { ...d.settle, ...s.settle } };
     }
   } catch (e) { }
   return defaultState();
@@ -693,7 +696,11 @@ function applyRoster() {
   for (const x of list) {
     let p = byName(x.name);
     if (!p) { p = addPlayer({ name: x.name, gender: x.gender || 'M', ntrp: x.ntrp || 3.0, member: !x.guest }); added++; }
-    else { if (x.gender) p.gender = x.gender; if (x.ntrp) p.ntrp = x.ntrp; }
+    else {
+      if (x.gender) p.gender = x.gender;
+      // 경기 기록이 있는 회원의 NTRP는 명단으로 바꾸지 않음 (레이팅 전체가 소급 재계산되므로 설정 탭에서 확인 후 변경)
+      if (x.ntrp && !currentRatings().G[p.id]) p.ntrp = x.ntrp;
+    }
     if (!S.draft.attendees.includes(p.id)) S.draft.attendees.push(p.id);
   }
   S.draft.divs = []; save(); render();
@@ -1115,11 +1122,11 @@ function renderSettings() {
   <div class="card">
     <h2>회원 관리</h2>
     <div class="tw"><table><thead><tr><th>이름</th><th>NTRP</th><th class="c">회원</th><th class="n">레이팅</th><th></th></tr></thead><tbody>
-    ${ps.map(p => `<tr><td><input style="min-height:32px;padding:4px 8px;width:96px" value="${esc(p.name)}" onchange="renameP('${p.id}',this.value)"></td>
-      <td><select style="min-height:32px;padding:4px" onchange="P('${p.id}').ntrp=+this.value;save();render()">${[1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5].map(v => `<option ${+p.ntrp === v ? 'selected' : ''} value="${v}">${v.toFixed(1)}</option>`).join('')}</select></td>
+    ${ps.map(p => `<tr><td><input style="min-height:32px;padding:4px 8px;width:84px" value="${esc(p.name)}" onchange="renameP('${p.id}',this.value)"></td>
+      <td><select style="min-height:32px;padding:4px 2px;width:58px;min-width:58px" onchange="askNtrp('${p.id}',+this.value)">${[1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5].map(v => `<option ${+p.ntrp === v ? 'selected' : ''} value="${v}">${v.toFixed(1)}</option>`).join('')}</select></td>
       <td class="c"><input type="checkbox" ${p.member ? 'checked' : ''} onchange="P('${p.id}').member=this.checked;save();render()"></td>
       <td class="n">${R[p.id]}</td>
-      <td><button class="b s d" onclick="delPlayer('${p.id}',this)">삭제</button></td></tr>`).join('') || '<tr><td colspan="5" class="empty">대진표 탭에서 명단을 붙여넣으면 자동 등록돼요</td></tr>'}
+      <td><button class="b s d" onclick="delPlayer('${p.id}',this)">삭제</button></td></tr>${S.ui.ntrpPending && S.ui.ntrpPending.id === p.id ? ntrpWarnRow() : ''}`).join('') || '<tr><td colspan="5" class="empty">대진표 탭에서 명단을 붙여넣으면 자동 등록돼요</td></tr>'}
     </tbody></table></div>
     <p class="mut xs">회원 체크를 끄면 게스트가 돼요. NTRP는 처음 시작 레이팅에만 쓰여요.</p>
   </div>
@@ -1140,6 +1147,36 @@ function renderSettings() {
       <p class="xs">시행일: 2026-12-03 · 문의: 스토어 페이지의 개발자 연락처</p>
     </details>
   </div></div>`;
+}
+/* NTRP 변경 경고: 경기 기록이 있으면 레이팅이 처음부터 다시 계산되므로 영향을 미리 보여주고 확인받음 */
+function askNtrp(id, v) {
+  const p = P(id); if (!p) return;
+  if (!currentRatings().G[id]) { p.ntrp = v; save(); render(); return; }
+  S.ui.ntrpPending = { id, v }; render();
+}
+function ntrpPreview(id, v) {
+  const p = P(id), old = p.ntrp;
+  const before = { ...currentRatings().R };
+  p.ntrp = v; _rc = null;
+  const after = { ...currentRatings().R };
+  p.ntrp = old; _rc = null;
+  const others = S.players.filter(x => x.id !== id).map(x => after[x.id] - before[x.id]).filter(d => d !== 0);
+  return { from: before[id], to: after[id], n: others.length, max: others.length ? Math.max(...others.map(Math.abs)) : 0 };
+}
+function ntrpWarnRow() {
+  const { id, v } = S.ui.ntrpPending, p = P(id), pv = ntrpPreview(id, v), g = currentRatings().G[id];
+  return `<tr><td colspan="5" style="white-space:normal"><div class="warnbox">
+    <b>${esc(p.name)}</b> NTRP ${(+p.ntrp).toFixed(1)} → ${v.toFixed(1)}<br>
+    경기 기록이 ${g}개 있어서 레이팅이 <b>처음부터 다시 계산</b>돼요.<br>
+    ${esc(p.name)} ${pv.from} → ${pv.to} (${sgn(pv.to - pv.from)})${pv.n ? `, 다른 회원 ${pv.n}명도 최대 ±${pv.max}점 바뀌어요` : ''}.<br>
+    <span class="xs">처음 등급을 잘못 넣었을 때만 바꾸세요. 실력이 는 건 경기 결과로 레이팅에 이미 반영되고 있어요.</span>
+    <div class="row sp"><button class="b p s" onclick="applyNtrp(true)">변경</button><button class="b s" onclick="applyNtrp(false)">취소</button></div>
+  </div></td></tr>`;
+}
+function applyNtrp(ok) {
+  const q = S.ui.ntrpPending; S.ui.ntrpPending = null;
+  if (ok && q && P(q.id)) { P(q.id).ntrp = q.v; toast('NTRP를 바꾸고 레이팅을 다시 계산했어요'); }
+  save(); render();
 }
 function renamePlayer(id, v) { v = v.trim(); if (!v) return; if (S.players.some(p => p.name === v && p.id !== id)) { toast('같은 이름이 이미 있어요', 'err'); render(); return; } P(id).name = v; save(); }
 const renameP = renamePlayer;
