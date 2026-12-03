@@ -29,3 +29,23 @@ GitHub Pages에 이 폴더를 그대로 올리면 HTTPS 주소가 생깁니다. 
 ## Webhook 페이로드
 
 전적을 반영할 때 `schema: "courtpulse.event.v1"` 형식의 JSON을 설정한 URL로 POST합니다. 담기는 내용은 선수, 경기(조, 코트, 순서, 스코어), 조별 순위입니다. 받는 서버는 CORS를 허용해야 합니다.
+
+## 안드로이드 APK 빌드 (Capacitor)
+
+웹앱을 Capacitor로 감싼 네이티브 앱입니다. 웹 자산을 APK 안에 넣기 때문에 호스팅 없이도 동작합니다.
+
+필요한 것: Node 20 이상, JDK 21, Android SDK 35 (`ANDROID_HOME` 환경변수 설정).
+
+```bash
+npm install
+```
+
+```bash
+npm run apk
+```
+
+결과물은 `android/app/build/outputs/apk/debug/app-debug.apk`에 생깁니다.
+
+- `index.html`을 수정한 뒤에는 `npm run sync`를 실행해야 `android/`에 반영됩니다.
+- 마이크 권한(`RECORD_AUDIO`)은 텐션 측정 버튼을 처음 누를 때 요청됩니다.
+- 플레이스토어에 올리려면 릴리스 키로 서명한 AAB가 필요합니다 (`./gradlew bundleRelease` + 서명 설정).

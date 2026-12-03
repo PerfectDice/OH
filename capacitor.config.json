@@ -1,0 +1,6 @@
+{
+  "appId": "com.courtpulse.app",
+  "appName": "CourtPulse",
+  "webDir": "www",
+  "android": { "allowMixedContent": false }
+}

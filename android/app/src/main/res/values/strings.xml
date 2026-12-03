@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CourtPulse</string>
+    <string name="title_activity_main">CourtPulse</string>
+    <string name="package_name">com.courtpulse.app</string>
+    <string name="custom_url_scheme">com.courtpulse.app</string>
+</resources>

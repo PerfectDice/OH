@@ -586,7 +586,14 @@ function renderTabs() {
   $('#clubName').textContent = S.settings.clubName;
 }
 function go(t) { if (S.ui.tab === 'tension' && t !== 'tension') audioStop(); S.ui.tab = t; save(); render(); window.scrollTo(0, 0); }
+let rendering = false;
 function render() {
+  // 화면 교체 중 포커스된 입력칸이 사라지며 change 이벤트가 다시 render를 부르면 다음 틱으로 미룸
+  if (rendering) { queueMicrotask(render); return; }
+  rendering = true;
+  try { renderNow(); } finally { rendering = false; }
+}
+function renderNow() {
   renderTabs();
   const f = { draw: renderDraw, rank: renderRank, tension: renderTension, money: renderMoney, set: renderSettings }[S.ui.tab] || renderDraw;
   $('#main').innerHTML = f();
@@ -1279,7 +1286,7 @@ function exportCSV() {
   [...S.matches].sort((a, b) => a.date.localeCompare(b.date)).forEach(m => rows.push([m.date, m.a.map(pname).join('/'), m.b.map(pname).join('/'), m.sa, m.sb, m.rated !== false, m.note || '', m.a.map(id => deltas[m.id]?.[id] ?? '').join('/'), m.b.map(id => deltas[m.id]?.[id] ?? '').join('/')]));
   download(`courtpulse-matches-${today()}.csv`, '﻿' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n'), 'text/csv');
 }
-function resetAll(btn) { if (!confirm2('reset', btn, '한 번 더 누르면 모든 데이터 삭제 (백업 먼저!)')) return; localStorage.removeItem(STORE_KEY); S = defaultState(); _rc = null; render(); toast('초기화했어요'); }
+function resetAll(btn) { if (!confirm2('reset', btn, '한 번 더 누르면 모든 데이터 삭제 (백업 먼저!)')) return; localStorage.removeItem(STORE_KEY); S = defaultState(); S.ui.tab = 'set'; _rc = null; render(); toast('초기화했어요'); }
 function eventPayload(ev) {
   const { R } = currentRatings();
   return {
