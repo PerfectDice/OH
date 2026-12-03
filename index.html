@@ -86,6 +86,11 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--soft)}
 .boxh b{font-size:15px}
 .team{font-size:13.5px}
 .win{font-weight:700;color:var(--acc)}
+.mrow{display:grid;grid-template-columns:34px minmax(0,1fr) auto minmax(0,1fr);gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.mno{text-align:center;line-height:1.15}.mno b{display:block;font-size:15px}.mno small{font-size:10.5px;color:var(--mut)}
+.mt{display:flex;flex-direction:column;font-size:14px;min-width:0}.mt>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mt.r{align-items:flex-end;text-align:right}
+.msc{display:flex;align-items:center;gap:3px}.msc .sc{width:42px;padding:4px 2px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
 .kpi{background:var(--soft);border-radius:12px;padding:10px 12px}
 .kpi .v{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
@@ -368,28 +373,14 @@ function boxStandings(box) {
   return rows;
 }
 const BOX_NAMES = 'ABCDEFGHIJKL';
-const DIV_LABELS = ['금배', '은배', '동배'];
 
 function buildDraftDivs() {
-  const d = S.draft;
-  const R = currentRatings().R;
-  const att = d.attendees.filter(P).sort((a, b) => (R[b] ?? initialRating(P(b))) - (R[a] ?? initialRating(P(a))));
-  const n = d.divCount;
-  const old = d.divs || [];
-  const divs = [];
-  const base = Math.floor(att.length / n), extra = att.length % n;
-  let k = 0;
-  for (let i = 0; i < n; i++) {
-    const sz = base + (i < extra ? 1 : 0);
-    const o = old[i] || {};
-    divs.push({ name: (i + 1) + '부', label: o.label || DIV_LABELS[i] || '', gamesPer: o.gamesPer || 4, maxBox: o.maxBox || 7, method: o.method || 'random', playerIds: att.slice(k, k + sz) });
-    k += sz;
-  }
-  d.divs = divs;
+  // 단순화: 1개 부 · 1인 4경기 · 조 최대 8명 · 무작위 추첨(한울 기본)
+  S.draft.divs = [{ name: '', label: '', gamesPer: 4, maxBox: 8, method: 'random', playerIds: S.draft.attendees.filter(P) }];
 }
 function generateEvent() {
   const d = S.draft;
-  if (!d.divs.length) buildDraftDivs();
+  buildDraftDivs();
   const seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0;
   const rng = mulberry32(seed);
   const R = currentRatings().R;
@@ -582,7 +573,10 @@ const ICONS = {
 };
 const TABS = [['draw', '대진표'], ['rank', '전적·랭킹'], ['tension', '텐션 측정'], ['money', '정산·회비'], ['set', '회원·설정']];
 function renderTabs() {
-  $('#tabs').innerHTML = TABS.map(([k, l]) => `<button class="${S.ui.tab === k ? 'on' : ''}" onclick="go('${k}')">${ICONS[k]}<span>${l}</span></button>`).join('');
+  // 탭 버튼은 한 번만 만들고 클래스만 바꿈 (입력칸 change → 재렌더 때 버튼이 교체되면 첫 터치가 씹힘)
+  const nav = $('#tabs');
+  if (!nav.children.length) nav.innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" onclick="go('${k}')">${ICONS[k]}<span>${l}</span></button>`).join('');
+  nav.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.ui.tab));
   $('#clubName').textContent = S.settings.clubName;
 }
 function go(t) { if (S.ui.tab === 'tension' && t !== 'tension') audioStop(); S.ui.tab = t; save(); render(); window.scrollTo(0, 0); }
@@ -608,116 +602,62 @@ function afterRender() {
 function renderDraw() {
   const d = S.draft;
   if (!d.date) d.date = today();
-  const R = currentRatings().R;
+  const ids = d.attendees.filter(P), n = ids.length;
   const members = S.players.filter(p => p.member).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
-  const guests = S.players.filter(p => !p.member && (d.attendees.includes(p.id))).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
-  const chip = p => `<span class="chip ${d.attendees.includes(p.id) ? 'on' : ''}" onclick="toggleAtt('${p.id}')">${esc(p.name)}<small>${p.gender === 'F' ? '여' : '남'}·${p.ntrp}</small></span>`;
-  const ev = curEvent();
-  if (!d.divs.length || d.divs.reduce((t, x) => t + x.playerIds.length, 0) !== d.attendees.filter(P).length) buildDraftDivs();
-  const divPanels = d.divs.map((dv, i) => {
-    const sizes = partitionBoxes(dv.playerIds.length, dv.gamesPer, dv.maxBox);
-    const info = dv.playerIds.length === 0 ? '<span class="mut">인원 없음</span>'
-      : sizes ? `<span class="tag ok">${sizes.length}개 조 · ${sizes.map(s => s + '명').join(' / ')} · 총 ${sizes.reduce((t, s) => t + s * dv.gamesPer / 4, 0)}경기</span>`
-        : `<span class="tag bad">${dv.playerIds.length}명으로는 1인 ${dv.gamesPer}경기 편성 불가</span>`;
-    return `<div class="box">
-      <div class="boxh"><b>${dv.name}</b><input style="width:90px;min-height:32px;padding:4px 8px" value="${esc(dv.label)}" placeholder="명칭" onchange="S.draft.divs[${i}].label=this.value;save()"> ${info}</div>
-      <div class="fgrid">
-        <label class="f">1인당 경기 수<select onchange="S.draft.divs[${i}].gamesPer=+this.value;save();render()">${[3, 4].map(g => `<option ${dv.gamesPer === g ? 'selected' : ''} value="${g}">${g}경기</option>`).join('')}</select></label>
-        <label class="f">조 최대 인원<select onchange="S.draft.divs[${i}].maxBox=+this.value;save();render()">${[4, 5, 6, 7, 8, 9, 10, 12].map(g => `<option ${dv.maxBox === g ? 'selected' : ''} value="${g}">${g}명</option>`).join('')}</select></label>
-        <label class="f">조 편성 방식<select onchange="S.draft.divs[${i}].method=this.value;save()">
-          <option value="random" ${dv.method === 'random' ? 'selected' : ''}>무작위 추첨 (한울 기본)</option>
-          <option value="snake" ${dv.method === 'snake' ? 'selected' : ''}>조 평균 실력 균등</option>
-          <option value="level" ${dv.method === 'level' ? 'selected' : ''}>실력별 조 (A조=상위)</option></select></label>
-      </div>
-      <div class="chips sp">${dv.playerIds.map(id => `<span class="chip" title="다른 부로 옮기기" onclick="moveDiv('${id}',${i})">${esc(pname(id))}<small>${R[id] ?? ''}</small></span>`).join('') || '<span class="mut sm">—</span>'}</div>
-    </div>`;
-  }).join('');
+  const guests = S.players.filter(p => !p.member && ids.includes(p.id)).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  const chip = p => `<span class="chip ${ids.includes(p.id) ? 'on' : ''}" onclick="toggleAtt('${p.id}')">${esc(p.name)}</span>`;
+  const sizes = n >= 4 ? partitionBoxes(n, 4, 8) : null;
+  const plan = sizes ? `${sizes.map((s, i) => `${BOX_NAMES[i]}조 ${s}명`).join(' · ')} · 1인 4경기 · 총 ${n}경기` : '4명 이상 선택하세요';
   return `<div class="grid g12">
-  <div class="grid" style="align-content:start">
-    <div class="card">
-      <h2><span class="step">1</span>참석자</h2>
-      <textarea id="roster" placeholder="카톡 명단을 그대로 붙여넣으세요&#10;예) 홍길동(남/3.5)&#10;김영희 여 3.0&#10;박게스트(남/3.0) 게스트"></textarea>
-      <div class="row sp"><button class="b p" onclick="applyRoster()">명단 반영</button><button class="b" onclick="S.draft.attendees=[];S.draft.divs=[];save();render()">전체 해제</button><span class="mut sm" style="margin-left:auto">${d.attendees.filter(P).length}명 선택</span></div>
-      <h3>회원 <span class="mut xs">눌러서 참석 체크</span></h3>
-      <div class="chips">${members.map(chip).join('') || '<span class="mut sm">회원이 없어요. 명단을 붙여넣거나 아래에서 추가하세요</span>'}</div>
-      ${guests.length ? `<h3>게스트</h3><div class="chips">${guests.map(chip).join('')}</div>` : ''}
-      <details><summary>한 명씩 추가</summary>
-        <div class="fgrid sp"><label class="f">이름<input id="npName"></label>
-        <label class="f">성별<select id="npG"><option value="M">남</option><option value="F">여</option></select></label>
-        <label class="f">NTRP<select id="npN">${[2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0].map(v => `<option ${v === 3 ? 'selected' : ''}>${v.toFixed(1)}</option>`).join('')}</select></label>
-        <label class="f">구분<select id="npM"><option value="1">회원</option><option value="0">게스트</option></select></label></div>
-        <button class="b sp" onclick="quickAdd()">추가하고 참석 체크</button>
-      </details>
+  <div class="card" style="align-self:start">
+    <h2><span class="step">1</span>참석자 <span class="mut sm" style="font-weight:400;margin-left:auto">${n}명</span></h2>
+    <textarea id="roster" placeholder="카톡 명단을 붙여넣으세요&#10;예) 홍길동(남/3.5)&#10;김영희 여 3.0&#10;박게스트 게스트"></textarea>
+    <div class="row sp"><button class="b p" onclick="applyRoster()">명단 반영</button><button class="b" onclick="S.draft.attendees=[];save();render()">전체 해제</button></div>
+    ${members.length ? `<div class="chips sp2">${members.map(chip).join('')}</div>` : ''}
+    ${guests.length ? `<div class="chips sp">${guests.map(chip).join('')}</div>` : ''}
+    <div class="fgrid sp2">
+      <label class="f">날짜<input type="date" value="${esc(d.date)}" onchange="S.draft.date=this.value;save()"></label>
+      <label class="f">코트 수<select onchange="S.draft.courts=+this.value;save()">${[1, 2, 3, 4, 5, 6].map(c => `<option ${+d.courts === c ? 'selected' : ''} value="${c}">${c}면</option>`).join('')}</select></label>
     </div>
-    <div class="card">
-      <h2><span class="step">2</span>경기 설정</h2>
-      <div class="fgrid">
-        <label class="f">날짜<input type="date" value="${esc(d.date)}" onchange="S.draft.date=this.value;save()"></label>
-        <label class="f">모임 이름<input value="${esc(d.title)}" onchange="S.draft.title=this.value;save()"></label>
-        <label class="f">코트 수<select onchange="S.draft.courts=+this.value;save()">${[1, 2, 3, 4, 5, 6, 8].map(c => `<option ${+d.courts === c ? 'selected' : ''} value="${c}">${c}면</option>`).join('')}</select></label>
-        <label class="f">부 나누기<select onchange="S.draft.divCount=+this.value;S.draft.divs=[];save();render()">${[1, 2, 3].map(c => `<option ${d.divCount === c ? 'selected' : ''} value="${c}">${c}개 부</option>`).join('')}</select></label>
-      </div>
-      <label class="f sp">경기 규칙(공지용)<input value="${esc(d.rule)}" onchange="S.draft.rule=this.value;save()"></label>
-      <p class="mut xs" style="margin:8px 0 0">부는 레이팅 순으로 자동으로 나뉘어요. 이름을 누르면 다음 부로 옮겨집니다.</p>
-      ${divPanels}
-      <div class="row sp2"><button class="b p grow" onclick="doGenerate()">대진표 생성</button></div>
-    </div>
+    <p class="mut sm" style="margin:10px 0 0">${plan}</p>
+    <button class="b p sp" style="width:100%" onclick="doGenerate()" ${sizes ? '' : 'disabled'}>대진표 만들기</button>
   </div>
-  <div class="grid" style="align-content:start">${renderEvent(ev)}</div>
+  <div style="min-width:0">${renderEvent(curEvent())}</div>
   </div>`;
 }
 function renderEvent(ev) {
-  const sel = S.events.length ? `<select onchange="S.ui.eventId=this.value;save();render()" style="max-width:260px">${S.events.map(e => `<option value="${e.id}" ${ev && e.id === ev.id ? 'selected' : ''}>${esc(e.date)} ${esc(e.title)}</option>`).join('')}</select>` : '';
-  if (!ev) return `<div class="card"><h2><span class="step">3</span>대진표</h2>${sel}<div class="empty">참석자를 고르고 <b>대진표 생성</b>을 누르면 한울방식 조별 대진이 여기에 나옵니다.</div>
-    <details><summary>한울방식이란?</summary><ul>
-    <li>참석자를 실력대에 따라 <b>1~3부</b>로 나누고, 부마다 추첨번호 순서로 <b>조(Box)</b>를 짭니다.</li>
-    <li>조 안에서 <b>파트너를 매번 바꿔가며</b> 1인당 3~4경기를 합니다. 조 인원 × 1인 경기수가 4로 나누어떨어져야 해요 (예: 3경기는 4·8·12명, 4경기는 4명 이상 모두 가능).</li>
-    <li>순위는 개인별 <b>승점(승 2 · 무 1 · 패 0)</b> → <b>득실</b> → <b>득점</b> 순입니다.</li>
-    <li>이 앱은 같은 파트너 중복을 피하고, 같은 상대와의 반복·연속 출전을 줄이도록 대진을 만듭니다.</li></ul></details></div>`;
+  const sel = S.events.length > 1 ? `<select onchange="S.ui.eventId=this.value;save();render()" class="sp" style="margin-top:0">${S.events.map(e => `<option value="${e.id}" ${ev && e.id === ev.id ? 'selected' : ''}>${esc(e.date)} ${esc(e.title)}</option>`).join('')}</select>` : '';
+  if (!ev) return `<div class="card"><h2><span class="step">2</span>대진표</h2>${sel}<div class="empty">참석자를 고르고 <b>대진표 만들기</b>를 누르세요.<br>한울방식으로 조를 나누고, 파트너를 바꿔가며 모두 4경기씩 치도록 짜드려요.</div></div>`;
   const all = eventMatches(ev);
-  const done = all.filter(x => x.m.sa !== null && x.m.sa !== '' && x.m.sb !== null && x.m.sb !== '').length;
-  const view = S.ui.drawView;
-  let body = '';
-  if (view === 'order') {
-    const rows = [...all].sort((x, y) => (x.m.order - y.m.order) || (x.m.court - y.m.court));
-    let last = null;
-    body = `<div class="tw"><table><thead><tr><th>순서</th><th>코트</th><th>조</th><th>A팀</th><th class="c">스코어</th><th>B팀</th></tr></thead><tbody>${rows.map(({ m, d, b }) => {
-      const sep = last !== null && last !== m.order ? ' style="border-top:2px solid var(--line)"' : ''; last = m.order;
-      return `<tr${sep}><td>${m.order}</td><td>${m.court}</td><td class="mut">${esc(d.name)} ${b.name}</td>${matchCells(ev, m)}</tr>`;
-    }).join('')}</tbody></table></div>`;
-  } else {
-    body = ev.divisions.map(d => `<h3>${esc(d.name)} ${esc(d.label)} <span class="mut xs">1인 ${d.gamesPer}경기</span></h3>` + d.boxes.map(b => `
-      <div class="box"><div class="boxh"><b>${b.name}조</b><span class="mut sm">${b.players.map((p, i) => `${i + 1}.${esc(pname(p))}`).join(' ')}</span></div>
-      <div class="tw"><table><thead><tr><th>#</th><th>코트</th><th>A팀</th><th class="c">스코어</th><th>B팀</th></tr></thead><tbody>
-      ${b.matches.map(m => `<tr><td>${m.no}</td><td class="mut">${m.order}-${m.court}</td>${matchCells(ev, m)}</tr>`).join('')}</tbody></table></div>
-      <div id="st-${b.id}">${standingsTable(b)}</div></div>`).join('')).join('');
-  }
+  const done = all.filter(x => hasScore(x.m)).length;
+  const body = ev.divisions.map(d => d.boxes.map(b => `
+    <div class="box"><div class="boxh"><b>${b.name}조</b><span class="mut sm">${b.players.map(p => esc(pname(p))).join(' · ')}</span></div>
+    ${[...b.matches].sort((x, y) => (x.order - y.order) || (x.court - y.court)).map(m => matchRow(ev, m)).join('')}
+    <div id="st-${b.id}">${standingsTable(b)}</div></div>`).join('')).join('');
   return `<div class="card">
-    <h2><span class="step">3</span>대진표 <span class="mut sm" style="font-weight:400">${done}/${all.length} 경기 입력</span></h2>
-    <div class="row">${sel}<div class="seg"><button class="${view === 'box' ? 'on' : ''}" onclick="S.ui.drawView='box';save();render()">조별</button><button class="${view === 'order' ? 'on' : ''}" onclick="S.ui.drawView='order';save();render()">경기 순서</button></div></div>
-    <p class="mut xs" style="margin:8px 0 0">${esc(ev.rule)} · 코트 ${ev.courts}면 · "순서-코트" 표기 (예: 2-1 = 두 번째 타임 1번 코트)</p>
+    <h2><span class="step">2</span>대진표 <span class="mut sm" style="font-weight:400;margin-left:auto">${done}/${all.length} 입력</span></h2>
+    ${sel}
+    <p class="mut xs" style="margin:6px 0 0">${esc(ev.date)} · 왼쪽 숫자는 경기 순서, 그 아래는 코트예요</p>
     ${body}
     <div class="row sp2">
-      <button class="b" onclick="copyText(drawText(curEvent()))">대진 카톡 복사</button>
-      <button class="b" onclick="copyText(resultText(curEvent()))">결과 카톡 복사</button>
-      <button class="b" onclick="shareEventCard()">결과 이미지</button>
-      <button class="b p" onclick="importEvent(curEvent());render()">${ev.importedAt ? '전적 다시 반영' : '전적에 반영'}</button>
+      <button class="b" onclick="copyText(drawText(curEvent()))">대진 복사</button>
+      <button class="b" onclick="copyText(resultText(curEvent()))">결과 복사</button>
       <button class="b d" onclick="delEvent(this)">삭제</button>
     </div>
-    ${ev.importedAt ? `<p class="mut xs" style="margin:8px 0 0">전적 반영됨 · 스코어를 고친 뒤 <b>전적 다시 반영</b>을 누르면 덮어씁니다.</p>` : ''}
+    <button class="b p sp" style="width:100%" onclick="importEvent(curEvent());render()">${ev.importedAt ? '전적 다시 반영' : '전적에 반영'}</button>
   </div>`;
 }
-function matchCells(ev, m) {
-  const has = m.sa !== null && m.sa !== '' && m.sb !== null && m.sb !== '';
-  const aw = has && +m.sa > +m.sb, bw = has && +m.sb > +m.sa;
-  const nm = ids => ids.map(id => `${esc(pname(id))}${P(id) && !P(id).member ? '<span class="tag g">G</span>' : ''}`).join('·');
+const hasScore = m => m.sa !== null && m.sa !== '' && m.sb !== null && m.sb !== '';
+function matchRow(ev, m) {
+  const has = hasScore(m), aw = has && +m.sa > +m.sb, bw = has && +m.sb > +m.sa;
+  const nm = ids => ids.map(id => `<span>${esc(pname(id))}${P(id) && !P(id).member ? ' <span class="tag g">G</span>' : ''}</span>`).join('');
   const inp = (side, v) => `<input class="sc" type="number" inputmode="numeric" min="0" max="99" value="${v ?? ''}" onchange="setScore('${ev.id}','${m.id}','${side}',this.value)">`;
-  return `<td class="team ${aw ? 'win' : ''}">${nm(m.a)}</td><td class="c">${inp('sa', m.sa)} : ${inp('sb', m.sb)}</td><td class="team ${bw ? 'win' : ''}">${nm(m.b)}</td>`;
+  return `<div class="mrow"><div class="mno"><b>${m.order}</b><small>${m.court}코트</small></div><div class="mt ${aw ? 'win' : ''}">${nm(m.a)}</div><div class="msc">${inp('sa', m.sa)}<span>:</span>${inp('sb', m.sb)}</div><div class="mt r ${bw ? 'win' : ''}">${nm(m.b)}</div></div>`;
 }
 function standingsTable(b) {
   const rows = boxStandings(b);
-  return `<div class="tw sp"><table><thead><tr><th class="c">순위</th><th>이름</th><th class="n">경기</th><th class="n">승</th><th class="n">무</th><th class="n">패</th><th class="n">득실</th><th class="n">승점</th></tr></thead><tbody>
-  ${rows.map(r => `<tr><td class="c">${r.g ? r.rank : '-'}</td><td>${esc(pname(r.id))}</td><td class="n">${r.g}</td><td class="n">${r.w}</td><td class="n">${r.d}</td><td class="n">${r.l}</td><td class="n">${sgn(r.diff)}</td><td class="n"><b>${r.pts}</b></td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="tw sp"><table><thead><tr><th class="c">순위</th><th>이름</th><th class="n">승</th><th class="n">무</th><th class="n">패</th><th class="n">득실</th><th class="n">승점</th></tr></thead><tbody>
+  ${rows.map(r => `<tr><td class="c">${r.g ? r.rank : '-'}</td><td>${esc(pname(r.id))}</td><td class="n">${r.w}</td><td class="n">${r.d}</td><td class="n">${r.l}</td><td class="n">${sgn(r.diff)}</td><td class="n"><b>${r.pts}</b></td></tr>`).join('')}</tbody></table></div>`;
 }
 function setScore(eid, mid, side, v) {
   const ev = S.events.find(e => e.id === eid); if (!ev) return;
@@ -727,17 +667,11 @@ function setScore(eid, mid, side, v) {
     const el = document.getElementById('st-' + b.id);
     if (el) el.innerHTML = standingsTable(b);
     // 승자 강조 갱신
-    const tr = document.activeElement && document.activeElement.closest('tr');
-    if (tr) { const tds = tr.querySelectorAll('td.team'); const has = m.sa != null && m.sb != null; tds[0].classList.toggle('win', has && m.sa > m.sb); tds[1].classList.toggle('win', has && m.sb > m.sa); }
+    const row = document.activeElement && document.activeElement.closest('.mrow');
+    if (row) { const t = row.querySelectorAll('.mt'); const has = hasScore(m); t[0].classList.toggle('win', has && m.sa > m.sb); t[1].classList.toggle('win', has && m.sb > m.sa); }
   }
 }
-function toggleAtt(id) { const a = S.draft.attendees; const i = a.indexOf(id); if (i >= 0) a.splice(i, 1); else a.push(id); S.draft.divs = []; save(); render(); }
-function moveDiv(id, i) {
-  const divs = S.draft.divs; if (divs.length < 2) return;
-  divs[i].playerIds = divs[i].playerIds.filter(x => x !== id);
-  divs[(i + 1) % divs.length].playerIds.push(id);
-  save(); render();
-}
+function toggleAtt(id) { const a = S.draft.attendees; const i = a.indexOf(id); if (i >= 0) a.splice(i, 1); else a.push(id); save(); render(); }
 function applyRoster() {
   const list = parseRoster($('#roster').value);
   if (!list.length) { toast('이름을 찾지 못했어요. "이름(남/3.5)" 형식이나 한 줄에 한 명씩 넣어주세요', 'err'); return; }
@@ -765,21 +699,21 @@ function delEvent(btn) {
 }
 function drawText(ev) {
   if (!ev) return '';
-  let t = `🎾 ${S.settings.clubName} ${ev.date} ${ev.title}\n${ev.rule ? '규칙: ' + ev.rule + '\n' : ''}`;
+  let t = `🎾 ${S.settings.clubName} ${ev.date} 대진표 (1인 4경기)\n`;
   for (const d of ev.divisions) {
-    t += `\n■ ${d.name}${d.label ? ' (' + d.label + ')' : ''}\n`;
+    if (d.name) t += `\n■ ${d.name}${d.label ? ' (' + d.label + ')' : ''}\n`;
     for (const b of d.boxes) {
-      t += `[${b.name}조] ${b.players.map((p, i) => `${i + 1}.${pname(p)}`).join(' ')}\n`;
-      for (const m of b.matches) t += ` ${m.no}) ${m.a.map(pname).join('·')} vs ${m.b.map(pname).join('·')}  (${m.order}순 ${m.court}코트)\n`;
+      t += `\n[${b.name}조] ${b.players.map((p, i) => `${i + 1}.${pname(p)}`).join(' ')}\n`;
+      for (const m of [...b.matches].sort((x, y) => x.order - y.order || x.court - y.court)) t += ` ${m.order}번째 ${m.court}코트: ${m.a.map(pname).join('·')} vs ${m.b.map(pname).join('·')}\n`;
     }
   }
   return t.trim();
 }
 function resultText(ev) {
   if (!ev) return '';
-  let t = `🏆 ${S.settings.clubName} ${ev.date} ${ev.title} 결과\n`;
+  let t = `🏆 ${S.settings.clubName} ${ev.date} 결과\n`;
   for (const d of ev.divisions) for (const b of d.boxes) {
-    t += `\n■ ${d.name} ${b.name}조\n`;
+    t += `\n■ ${d.name ? d.name + ' ' : ''}${b.name}조\n`;
     boxStandings(b).forEach(r => { t += ` ${r.g ? r.rank : '-'}위 ${pname(r.id)}  ${r.w}승${r.d ? r.d + '무' : ''}${r.l}패 득실${sgn(r.diff)} (${r.pts}점)\n`; });
   }
   return t.trim();
@@ -788,8 +722,8 @@ function resultText(ev) {
 /* ---------- 6-2. 전적·랭킹 탭 ---------- */
 function renderRank() {
   const { R, G, deltas } = currentRatings();
-  const st = playerStats(S.ui.rankPeriod);
-  const scope = S.ui.rankScope;
+  const st = playerStats('all');
+  const scope = S.ui.rankScope === 'guest' ? 'guest' : 'member';
   const list = S.players.filter(p => scope === 'all' || (scope === 'member' ? p.member : !p.member))
     .map(p => ({ p, r: R[p.id], s: st[p.id], g: G[p.id], ch: ratingChange(p.id, 30) }))
     .filter(x => x.g > 0 || x.p.member)
@@ -800,23 +734,17 @@ function renderRank() {
   const recent = [...S.matches].sort((a, b) => b.date.localeCompare(a.date) || (b.seq || 0) - (a.seq || 0)).slice(0, 40);
   const opts = S.players.map(p => `<option value="${esc(p.name)}">`).join('');
   return `<div class="grid">
-  <div class="kpis">
-    <div class="kpi"><div class="v">${totalM}</div><div class="l">누적 경기</div></div>
-    <div class="kpi"><div class="v">${monthM}</div><div class="l">이번 달 경기</div></div>
-    <div class="kpi"><div class="v">${S.players.filter(p => p.member).length}</div><div class="l">회원</div></div>
-    <div class="kpi"><div class="v" style="font-size:18px">${top ? esc(top.p.name) : '—'}</div><div class="l">레이팅 1위</div></div>
-  </div>
   <div class="grid g12">
   <div class="card">
     <h2>랭킹</h2>
-    <div class="row">${seg('rankScope', [['member', '회원'], ['guest', '게스트'], ['all', '전체']])}${seg('rankPeriod', [['all', '전체 기간'], ['year', '올해'], ['month', '이번 달']])}</div>
-    <div class="tw sp"><table><thead><tr><th class="c">#</th><th>이름</th><th class="n">레이팅</th><th class="n">30일</th><th class="n">승-무-패</th><th class="n">승률</th><th>최근</th></tr></thead><tbody>
-    ${list.map((x, i) => `<tr class="click" onclick="S.ui.playerId='${x.p.id}';save();render()"><td class="c">${i + 1}</td><td>${esc(x.p.name)} ${x.g < S.settings.provGames ? '<span class="tag" title="배치 경기 중: 변동 폭 큼">배치</span>' : ''}${x.p.member ? '' : '<span class="tag g">G</span>'}</td>
-      <td class="n"><b>${x.r}</b></td><td class="n ${x.ch > 0 ? 'up' : x.ch < 0 ? 'dn' : 'mut'}">${x.ch ? sgn(x.ch) : '–'}</td>
+    <div class="row">${seg('rankScope', [['member', '회원'], ['guest', '게스트']])}<span class="mut sm" style="margin-left:auto">누적 ${totalM}경기</span></div>
+    <div class="tw sp"><table><thead><tr><th class="c">#</th><th>이름</th><th class="n">레이팅</th><th class="n">승-무-패</th><th class="n">승률</th><th>최근</th></tr></thead><tbody>
+    ${list.map((x, i) => `<tr class="click" onclick="S.ui.playerId='${x.p.id}';save();render()"><td class="c">${i + 1}</td><td>${esc(x.p.name)} ${x.p.member ? '' : '<span class="tag g">G</span>'}</td>
+      <td class="n"><b>${x.r}</b></td>
       <td class="n">${x.s.w}-${x.s.d}-${x.s.l}</td><td class="n">${x.s.g ? Math.round((x.s.w + x.s.d * .5) / x.s.g * 100) + '%' : '–'}</td>
-      <td class="xs">${x.s.form.slice(-5).map(f => `<span class="${f === 'W' ? 'up' : f === 'L' ? 'dn' : 'mut'}">${f === 'W' ? '승' : f === 'L' ? '패' : '무'}</span>`).join(' ')}</td></tr>`).join('') || `<tr><td colspan="7" class="empty">아직 기록이 없어요</td></tr>`}
+      <td class="xs">${x.s.form.slice(-5).map(f => `<span class="${f === 'W' ? 'up' : f === 'L' ? 'dn' : 'mut'}">${f === 'W' ? '승' : f === 'L' ? '패' : '무'}</span>`).join(' ')}</td></tr>`).join('') || `<tr><td colspan="6" class="empty">아직 기록이 없어요</td></tr>`}
     </tbody></table></div>
-    <div class="row sp"><button class="b" onclick="shareRankCard()">랭킹 이미지 공유</button><button class="b" onclick="copyText(rankText())">랭킹 카톡 복사</button></div>
+    <div class="row sp"><button class="b" onclick="copyText(rankText())">랭킹 복사</button></div>
     <details><summary>레이팅은 이렇게 계산돼요</summary>
       <ul>
         <li><b>시작 점수</b>: NTRP로 정해요. ${S.settings.base}점이 NTRP 3.0이고, 1.0 차이마다 ${S.settings.ntrpScale}점이에요 (3.5 → ${S.settings.base + S.settings.ntrpScale / 2}).</li>
@@ -914,47 +842,6 @@ function rankText() {
   return `📊 ${S.settings.clubName} 레이팅 랭킹 (${today()})\n` + list.map((p, i) => `${i + 1}. ${p.name} ${R[p.id]}`).join('\n');
 }
 
-/* 공유 이미지 카드 (서버 없이 회원들에게 결과 공유) */
-async function shareCanvas(title, sub, rows, fname) {
-  const W = 1080, rowH = 74, H = 260 + rows.length * rowH + 60;
-  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-  const c = cv.getContext('2d');
-  c.fillStyle = '#103d27'; c.fillRect(0, 0, W, H);
-  c.fillStyle = '#c9e43f'; c.beginPath(); c.arc(W - 110, 110, 56, 0, 7); c.fill();
-  c.fillStyle = '#ffffff'; c.font = 'bold 54px sans-serif'; c.fillText(title, 64, 120);
-  c.fillStyle = '#a7c9b6'; c.font = '32px sans-serif'; c.fillText(sub, 64, 176);
-  rows.forEach((r, i) => {
-    const y = 250 + i * rowH;
-    c.fillStyle = i % 2 ? 'rgba(255,255,255,.04)' : 'rgba(255,255,255,.08)'; c.fillRect(40, y, W - 80, rowH - 8);
-    c.fillStyle = i < 3 ? '#c9e43f' : '#ffffff'; c.font = 'bold 34px sans-serif'; c.fillText(r[0], 64, y + 46);
-    c.fillStyle = '#ffffff'; c.font = '34px sans-serif'; c.fillText(r[1], 150, y + 46);
-    c.textAlign = 'right'; c.fillStyle = '#d6e6dc'; c.fillText(r[2], W - 64, y + 46); c.textAlign = 'left';
-  });
-  c.fillStyle = '#6f9a83'; c.font = '24px sans-serif'; c.fillText('CourtPulse', 64, H - 30);
-  const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
-  const file = new File([blob], fname, { type: 'image/png' });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title }); return; } catch (e) { if (e.name === 'AbortError') return; }
-  }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fname; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  toast('이미지를 저장했어요');
-}
-function shareRankCard() {
-  const { R, G } = currentRatings();
-  const st = playerStats('all');
-  const list = S.players.filter(p => p.member && G[p.id] > 0).sort((a, b) => R[b.id] - R[a.id]).slice(0, 15);
-  if (!list.length) return toast('랭킹에 올릴 기록이 없어요', 'err');
-  shareCanvas(S.settings.clubName + ' 랭킹', today() + ' 기준 레이팅', list.map((p, i) => [String(i + 1), p.name, `${R[p.id]}  ·  ${st[p.id].w}승 ${st[p.id].l}패`]), 'ranking.png');
-}
-function shareEventCard() {
-  const ev = curEvent(); if (!ev) return;
-  const rows = [];
-  ev.divisions.forEach(d => d.boxes.forEach(b => boxStandings(b).filter(r => r.g).slice(0, 3).forEach(r => rows.push([`${r.rank}`, `${pname(r.id)}`, `${d.name} ${b.name}조 · ${r.w}승 ${r.l}패 · ${sgn(r.diff)}`]))));
-  if (!rows.length) return toast('스코어를 먼저 입력하세요', 'err');
-  shareCanvas(ev.title + ' 결과', `${S.settings.clubName} · ${ev.date}`, rows.slice(0, 18), 'result.png');
-}
-
 /* ---------- 6-3. 텐션 측정 탭 ---------- */
 const AU = { ctx: null, an: null, stream: null, osc: null, raf: 0, buf: null, live: null, liveAt: 0, collecting: false, samples: [], mode: null };
 const FMIN = 280, FMAX = 900;
@@ -1010,7 +897,6 @@ function renderTension() {
       ${r ? `<p class="mut xs" style="margin:8px 0 0">교체 후 ${daysSince(r.date)}일째예요. ${STRINGS[r.string].name}의 권장 교체 주기는 약 ${STRINGS[r.string].life}일입니다 (주 2~3회 기준).</p>` : ''}
     </div>
     ${tensionGuide()}
-    ${renderGearCard()}
   </div></div>`;
 }
 function tensionGuide() {
@@ -1037,23 +923,6 @@ function tensionGuide() {
     <li>아이폰 사파리나 일부 안드로이드 웹뷰에서는 HTTPS 주소에서만 마이크가 켜져요.</li>
     <li>두 배(배음)나 절반 값이 나오면 칠 위치를 스트링 정중앙으로 옮겨보세요.</li></ul></details>
   </div>`;
-}
-function renderGearCard() {
-  return `<div class="card"><h2>스트링 추천 <span class="mut sm" style="font-weight:400">간단 버전</span></h2>
-  <div class="fgrid">
-    <label class="f">스타일<select id="gStyle"><option value="spin">베이스라인 탑스핀</option><option value="all">올라운드</option><option value="net">네트·발리형</option></select></label>
-    <label class="f">구력<select id="gLv"><option value="b">2년 미만</option><option value="m" selected>2~5년</option><option value="a">5년 이상</option></select></label>
-    <label class="f">팔꿈치·손목 통증<select id="gElbow"><option value="0">없음</option><option value="1">있음</option></select></label>
-  </div><button class="b sp" onclick="gearRec()">추천 보기</button><div id="gearOut" class="sp"></div></div>`;
-}
-function gearRec() {
-  const st = $('#gStyle').value, lv = $('#gLv').value, el = $('#gElbow').value === '1';
-  let s, t, why;
-  if (el) { s = '멀티필라멘트 또는 내추럴 거트 (하이브리드라면 크로스에만 폴리)'; t = '44~50 lbs'; why = '충격 흡수가 좋고 텐션 유지가 편안해요. 폴리 풀 스트링은 피하세요.'; }
-  else if (st === 'spin') { s = lv === 'b' ? '소프트 폴리 1.25 또는 하이브리드' : '각진(5~8각) 폴리 1.20~1.25'; t = lv === 'a' ? '46~52 lbs' : '44~50 lbs'; why = '스냅백으로 회전이 잘 걸리고 컨트롤이 안정적이에요. 폴리는 2~3개월 안에 교체하세요.'; }
-  else if (st === 'net') { s = '멀티 또는 하이브리드 (메인 폴리 + 크로스 멀티)'; t = '48~54 lbs'; why = '발리 터치감과 반발력이 좋아요.'; }
-  else { s = lv === 'b' ? '멀티필라멘트 1.30' : '하이브리드 (메인 폴리 + 크로스 멀티)'; t = '46~52 lbs'; why = '파워, 컨트롤, 팔 부담의 균형이 좋아요.'; }
-  $('#gearOut').innerHTML = `<div class="note"><b>${s}</b><br>추천 텐션 <b>${t}</b><br>${why}</div>`;
 }
 function newRacket() {
   const r = { id: uid(), name: '내 라켓 ' + (S.rackets.length + 1), head: 100, pattern: '16x19', string: 'poly', gauge: 1.25, strung: 50, date: today(), ref: null, logs: [] };
@@ -1226,39 +1095,26 @@ function duesText() {
 
 /* ---------- 6-5. 회원·설정 탭 ---------- */
 function renderSettings() {
-  const st = S.settings, { R, G } = currentRatings();
+  const { R, G } = currentRatings();
   const ps = [...S.players].sort((a, b) => (b.member - a.member) || a.name.localeCompare(b.name, 'ko'));
-  const num = (k, label, step = 1) => `<label class="f">${label}<input type="number" step="${step}" value="${st[k]}" onchange="S.settings.${k}=+this.value;save();render()"></label>`;
   return `<div class="grid g2">
   <div class="card">
     <h2>회원 관리</h2>
-    <div class="tw"><table><thead><tr><th>이름</th><th>성별</th><th>NTRP</th><th>회원</th><th class="n">레이팅</th><th></th></tr></thead><tbody>
+    <div class="tw"><table><thead><tr><th>이름</th><th>NTRP</th><th class="c">회원</th><th class="n">레이팅</th><th></th></tr></thead><tbody>
     ${ps.map(p => `<tr><td><input style="min-height:32px;padding:4px 8px;width:96px" value="${esc(p.name)}" onchange="renameP('${p.id}',this.value)"></td>
-      <td><select style="min-height:32px;padding:4px" onchange="P('${p.id}').gender=this.value;save()"><option value="M" ${p.gender === 'M' ? 'selected' : ''}>남</option><option value="F" ${p.gender === 'F' ? 'selected' : ''}>여</option></select></td>
       <td><select style="min-height:32px;padding:4px" onchange="P('${p.id}').ntrp=+this.value;save();render()">${[1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5].map(v => `<option ${+p.ntrp === v ? 'selected' : ''} value="${v}">${v.toFixed(1)}</option>`).join('')}</select></td>
       <td class="c"><input type="checkbox" ${p.member ? 'checked' : ''} onchange="P('${p.id}').member=this.checked;save();render()"></td>
-      <td class="n">${R[p.id]}<span class="mut xs"> (${G[p.id]})</span></td>
-      <td><button class="b s d" onclick="delPlayer('${p.id}',this)">삭제</button></td></tr>`).join('') || '<tr><td colspan="6" class="empty">대진표 탭에서 명단을 붙여넣으면 자동 등록돼요</td></tr>'}
+      <td class="n">${R[p.id]}</td>
+      <td><button class="b s d" onclick="delPlayer('${p.id}',this)">삭제</button></td></tr>`).join('') || '<tr><td colspan="5" class="empty">대진표 탭에서 명단을 붙여넣으면 자동 등록돼요</td></tr>'}
     </tbody></table></div>
-    <p class="mut xs">게스트의 <b>회원</b> 칸을 체크하면 정회원으로 전환돼요. NTRP는 시작 레이팅에만 영향을 줘요.</p>
+    <p class="mut xs">회원 체크를 끄면 게스트가 돼요. NTRP는 처음 시작 레이팅에만 쓰여요.</p>
   </div>
-  <div class="grid" style="align-content:start">
-    <div class="card"><h2>클럽 · 레이팅 설정</h2>
-      <label class="f">클럽 이름<input value="${esc(st.clubName)}" onchange="S.settings.clubName=this.value;save();render()"></label>
-      <div class="fgrid sp">${num('base', 'NTRP 3.0 시작점')}${num('ntrpScale', 'NTRP 1.0당 점수')}${num('K', 'K (일반)')}${num('provK', 'K (배치)')}${num('provGames', '배치 경기 수')}${num('guestWeight', '게스트 경기 반영률', 0.1)}</div>
-      <label class="row sp sm"><input type="checkbox" ${st.margin ? 'checked' : ''} onchange="S.settings.margin=this.checked;save();render()"> 게임 차이 보정 (6:0 승리를 6:5보다 크게 반영)</label>
-    </div>
-    <div class="card"><h2>백업 · 내보내기</h2>
-      <p class="mut sm" style="margin-top:0">데이터는 <b>이 기기 브라우저에만</b> 저장돼요. 앱이나 브라우저 데이터를 지우면 사라지니 주기적으로 백업하세요.</p>
-      <div class="row"><button class="b p" onclick="exportJSON()">백업 파일 저장</button><label class="b" style="cursor:pointer">백업 불러오기<input type="file" accept=".json,application/json" class="hide" onchange="importJSON(this.files[0])"></label><button class="b" onclick="exportCSV()">경기 CSV</button></div>
-      <div class="row sp"><button class="b d" onclick="resetAll(this)">전체 초기화</button><button class="b" onclick="loadDemo(this)">데모 데이터</button></div>
-    </div>
-    <div class="card"><h2>외부 연동 (Webhook)</h2>
-      <p class="mut sm" style="margin-top:0">전적을 반영할 때 경기 결과 JSON을 내 서버(테니스 AI, 영상 편집 툴 등)로 POST해요. 받는 서버에서 CORS를 허용해야 해요.</p>
-      <label class="f">URL<input value="${esc(st.webhook)}" placeholder="https://my-tennis-ai.example.com/hook" onchange="S.settings.webhook=this.value.trim();save()"></label>
-      <label class="row sp sm"><input type="checkbox" ${st.autoHook ? 'checked' : ''} onchange="S.settings.autoHook=this.checked;save()"> 전적 반영 때 자동 전송</label>
-      <div class="row sp"><button class="b" onclick="testHook()">테스트 전송</button><button class="b" onclick="copyText(JSON.stringify(curEvent()?eventPayload(curEvent()):{},null,2))">페이로드 예시 복사</button></div>
-    </div>
+  <div class="card" style="align-self:start">
+    <h2>클럽 · 백업</h2>
+    <label class="f">클럽 이름<input value="${esc(S.settings.clubName)}" onchange="S.settings.clubName=this.value;save();render()"></label>
+    <p class="mut sm">데이터는 <b>이 기기에만</b> 저장돼요. 가끔 백업해 두세요.</p>
+    <div class="row"><button class="b p" onclick="exportJSON()">백업 저장</button><label class="b" style="cursor:pointer">백업 불러오기<input type="file" accept=".json,application/json" class="hide" onchange="importJSON(this.files[0])"></label></div>
+    <div class="row sp"><button class="b d" onclick="resetAll(this)">전체 초기화</button></div>
   </div></div>`;
 }
 function renamePlayer(id, v) { v = v.trim(); if (!v) return; if (S.players.some(p => p.name === v && p.id !== id)) { toast('같은 이름이 이미 있어요', 'err'); render(); return; } P(id).name = v; save(); }
@@ -1305,17 +1161,6 @@ async function sendWebhook(payload, quiet) {
   } catch (e) { toast('전송 실패: ' + (e.message || 'CORS/네트워크') , 'err'); }
 }
 function testHook() { sendWebhook({ schema: 'courtpulse.ping.v1', club: S.settings.clubName, at: new Date().toISOString() }); }
-function loadDemo(btn) {
-  if (S.players.length && !confirm2('demo', btn, '한 번 더 누르면 기존 데이터에 데모 선수/경기를 추가')) return;
-  const names = [['조영상', 'M', 3.5], ['유병윤', 'M', 3.5], ['이길형', 'M', 3.0], ['하광택', 'M', 4.0], ['권오현', 'M', 3.0], ['이애숙', 'F', 3.0], ['최우진', 'M', 3.5], ['임현희', 'F', 2.5], ['차승준', 'M', 3.0], ['박진옥', 'F', 2.5], ['장윤희', 'F', 3.0], ['이형윤', 'M', 3.5]];
-  names.forEach(([n, g, t]) => addPlayer({ name: n, gender: g, ntrp: t }));
-  S.draft.attendees = names.map(([n]) => byName(n).id); S.draft.divCount = 1; S.draft.divs = [];
-  buildDraftDivs();
-  const ev = generateEvent();
-  if (ev) { const rng = mulberry32(7); eventMatches(ev).forEach(({ m }) => { const w = rng() < .5; const l = Math.floor(rng() * 5); m.sa = w ? 6 : l; m.sb = w ? l : 6; }); importEvent(ev, true); }
-  save(); render(); toast('데모 데이터를 넣었어요');
-}
-
 /* =========================================================
    7. 시작
    ========================================================= */
