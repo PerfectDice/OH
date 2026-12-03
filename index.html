@@ -291,8 +291,10 @@ function genBoxSchedule(s, g, ratings, rng) {
   const M = s * g / 4;
   const sq = () => Array.from({ length: s }, () => Array(s).fill(0));
   let best = null;
-  for (let attempt = 0; attempt < 300; attempt++) {
-    const rem = Array(s).fill(g), last = Array(s).fill(-9), partner = sq(), opp = sq();
+  for (let attempt = 0; attempt < 4000; attempt++) {
+    // 300회 탐색 후에도 파트너 중복이 남아 있으면 중복 0을 찾을 때까지 더 탐색 (5명 조는 해가 빡빡함)
+    if (attempt >= 300 && best && best.score < 1e6) break;
+    const rem = Array(s).fill(g), last = Array(s).fill(-9), streak = Array(s).fill(0), partner = sq(), opp = sq();
     const ms = []; let pen = 0, ok = true;
     for (let m = 0; m < M; m++) {
       const left = M - m;
@@ -311,9 +313,10 @@ function genBoxSchedule(s, g, ratings, rng) {
           let sc = (partner[a][b] + partner[c][d]) * 60
             + (opp[a][c] + opp[a][d] + opp[b][c] + opp[b][d]) * 6
             + q.filter(x => last[x] === m - 1).length * 4
+            + q.filter(x => streak[x] >= 2).length * 30   // 3연속 출전 억제
             + prio * 1.5
             + Math.abs((ratings[a] + ratings[b]) - (ratings[c] + ratings[d])) / 120
-            + rng() * .6;
+            + rng() * (.6 + attempt / 40);   // 탐색이 길어질수록 무작위성을 키워 막다른 길 탈출
           if (!bm || sc < bm.sc) bm = { sc, t: [a, b, c, d] };
         }
       }
@@ -322,11 +325,16 @@ function genBoxSchedule(s, g, ratings, rng) {
       pen += bm.sc;
       partner[a][b]++; partner[b][a]++; partner[c][d]++; partner[d][c]++;
       for (const x of [a, b]) for (const y of [c, d]) { opp[x][y]++; opp[y][x]++; }
+      for (let x = 0; x < s; x++) streak[x] = bm.t.includes(x) ? (last[x] === m - 1 ? streak[x] + 1 : 1) : 0;
       for (const x of bm.t) { rem[x]--; last[x] = m; }
       ms.push([[a, b], [c, d]]);
     }
     if (!ok) continue;
-    if (!best || pen < best.pen) best = { pen, ms };
+    // 우선순위: 파트너 중복 0 → 최대 연속 출전 최소 → 나머지 점수
+    let reps = 0; for (let i = 0; i < s; i++) for (let j = i + 1; j < s; j++) if (partner[i][j] > 1) reps += partner[i][j] - 1;
+    let run = 0; for (let x = 0; x < s; x++) { let c = 0; ms.forEach(([t1, t2]) => { c = [...t1, ...t2].includes(x) ? c + 1 : 0; run = Math.max(run, c); }); }
+    const score = reps * 1e6 + run * 1e3 + pen;
+    if (!best || score < best.score) best = { score, ms };
   }
   return best ? best.ms : null;
 }
