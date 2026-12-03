@@ -5,14 +5,18 @@
   "description": "CourtPulse 테니스 클럽 매니저 (PWA + Android 래퍼)",
   "scripts": {
     "build:web": "node scripts/build-web.js",
-    "sync": "npm run build:web && cap sync android",
-    "apk": "npm run sync && cd android && ./gradlew assembleDebug"
+    "sync": "npm run build:web && cap sync android && python3 scripts/android_customize.py",
+    "apk": "npm run sync && cd android && ./gradlew assembleDebug",
+    "aab": "npm run sync && cd android && ./gradlew bundleRelease"
   },
   "dependencies": {
-    "@capacitor/android": "7.6.11",
-    "@capacitor/core": "7.6.11"
+    "@capacitor/android": "8.6.3",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/core": "8.6.3",
+    "@capacitor/filesystem": "8.1.6",
+    "@capacitor/share": "8.0.3"
   },
   "devDependencies": {
-    "@capacitor/cli": "7.6.11"
+    "@capacitor/cli": "8.6.3"
   }
 }

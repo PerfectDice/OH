@@ -139,6 +139,8 @@ canvas{display:block;width:100%}
    0. 공통 유틸
    ========================================================= */
 const STORE_KEY = 'courtpulse.v2';
+const CAP = window.Capacitor;
+const NATIVE = !!(CAP && CAP.isNativePlatform && CAP.isNativePlatform());
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
@@ -189,7 +191,7 @@ function defaultState() {
     dues: { fee: 30000, paid: {} },
     settle: { court: 0, balls: 0, etc: 0, people: 0, account: '' },
     draft: { title: '정기 모임', courts: 3, rule: '6게임 노애드 (5:5 타이브레이크)', attendees: [], divCount: 1, divs: [], seed: 0 },
-    settings: { clubName: '우리 테니스 클럽', base: 1500, ntrpScale: 300, K: 32, provK: 48, provGames: 10, guestWeight: 0.5, margin: true, webhook: '', autoHook: false },
+    settings: { clubName: '우리 테니스 클럽', base: 1500, ntrpScale: 300, K: 32, provK: 48, provGames: 10, guestWeight: 0.5, margin: true, webhook: '', autoHook: false, lastBackup: null },
     ui: { tab: 'draw', eventId: null, racketId: null, rankScope: 'member', rankPeriod: 'all', playerId: null, drawView: 'box', duesMonth: null }
   };
 }
@@ -452,7 +454,11 @@ function importEvent(ev, silent) {
   }
   ev.importedAt = Date.now();
   save();
-  if (!silent) toast(`${n}경기를 전적에 반영했어요`);
+  if (!silent) {
+    toast(`${n}경기를 전적에 반영했어요`);
+    const since = S.settings.lastBackup ? daysSince(S.settings.lastBackup) : null;
+    if (since === null || since >= 14) setTimeout(() => toast(since === null ? '아직 백업한 적이 없어요. 회원·설정 탭에서 백업해 두세요' : `마지막 백업이 ${since}일 전이에요. 회원·설정 탭에서 백업해 두세요`), 2300);
+  }
   if (S.settings.autoHook && S.settings.webhook) sendWebhook(eventPayload(ev), true);
   return n;
 }
@@ -1120,9 +1126,19 @@ function renderSettings() {
   <div class="card" style="align-self:start">
     <h2>클럽 · 백업</h2>
     <label class="f">클럽 이름<input value="${esc(S.settings.clubName)}" onchange="S.settings.clubName=this.value;save();render()"></label>
-    <p class="mut sm">데이터는 <b>이 기기에만</b> 저장돼요. 가끔 백업해 두세요.</p>
-    <div class="row"><button class="b p" onclick="exportJSON()">백업 저장</button><label class="b" style="cursor:pointer">백업 불러오기<input type="file" accept=".json,application/json" class="hide" onchange="importJSON(this.files[0])"></label></div>
+    <p class="mut sm">데이터는 <b>이 기기에만</b> 저장돼요. 앱을 지우거나 폰을 바꾸면 사라지니 백업 파일을 구글 드라이브나 카톡 나와의 채팅에 보관하세요.<br>마지막 백업: <b>${S.settings.lastBackup ? esc(S.settings.lastBackup) + ` (${daysSince(S.settings.lastBackup)}일 전)` : '없음'}</b></p>
+    <div class="row"><button class="b p" onclick="exportJSON()">백업 ${NATIVE ? '보내기' : '저장'}</button><label class="b" style="cursor:pointer">백업 불러오기<input type="file" accept=".json,application/json" class="hide" onchange="importJSON(this.files[0])"></label></div>
     <div class="row sp"><button class="b d" onclick="resetAll(this)">전체 초기화</button></div>
+    <details><summary>개인정보처리방침</summary>
+      <p>CourtPulse는 <b>개인정보를 수집하거나 외부로 전송하지 않습니다.</b></p>
+      <ul>
+        <li>입력한 회원 이름, 경기 기록, 정산·회비 정보는 이 기기 안에만 저장되고 개발자나 제3자 서버로 보내지 않아요.</li>
+        <li>마이크는 <b>텐션 측정 중에만</b> 쓰여요. 소리는 기기 안에서 실시간으로 주파수만 계산하고, 녹음하거나 저장·전송하지 않아요.</li>
+        <li>백업 파일은 사용자가 직접 고른 곳(드라이브, 메신저 등)으로만 보내져요.</li>
+        <li>앱을 삭제하거나 <b>전체 초기화</b>를 누르면 모든 데이터가 기기에서 지워져요.</li>
+      </ul>
+      <p class="xs">시행일: 2026-12-03 · 문의: 스토어 페이지의 개발자 연락처</p>
+    </details>
   </div></div>`;
 }
 function renamePlayer(id, v) { v = v.trim(); if (!v) return; if (S.players.some(p => p.name === v && p.id !== id)) { toast('같은 이름이 이미 있어요', 'err'); render(); return; } P(id).name = v; save(); }
@@ -1134,7 +1150,23 @@ function delPlayer(id, btn) {
   S.players = S.players.filter(p => p.id !== id); S.draft.attendees = S.draft.attendees.filter(x => x !== id); S.draft.divs = []; save(); render();
 }
 function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
-function exportJSON() { download(`courtpulse-backup-${today()}.json`, JSON.stringify(S), 'application/json'); toast('백업 파일을 저장했어요'); }
+async function exportJSON() {
+  const ok = await saveFile(`courtpulse-backup-${today()}.json`, JSON.stringify(S), 'application/json');
+  if (ok) { S.settings.lastBackup = today(); save(); render(); if (!NATIVE) toast('백업 파일을 저장했어요'); }
+}
+/* 앱(WebView)에서는 다운로드가 안 되므로 파일을 캐시에 쓰고 공유 시트로 보냄 (드라이브·카톡 나와의 채팅 등) */
+async function saveFile(name, text, type) {
+  if (!NATIVE) { download(name, text, type); return true; }
+  try {
+    const r = await CAP.nativePromise('Filesystem', 'writeFile', { path: name, data: text, directory: 'CACHE', encoding: 'utf8' });
+    await CAP.nativePromise('Share', 'share', { title: name, dialogTitle: '백업 파일 보관할 곳 선택', files: [r.uri] });
+    return true;
+  } catch (e) {
+    const msg = (e && e.message) || String(e);
+    if (!/cancel/i.test(msg)) toast('백업 보내기 실패: ' + msg, 'err');
+    return false;
+  }
+}
 function importJSON(file) {
   if (!file) return;
   const fr = new FileReader();
@@ -1172,6 +1204,18 @@ function testHook() { sendWebhook({ schema: 'courtpulse.ping.v1', club: S.settin
 /* =========================================================
    7. 시작
    ========================================================= */
+/* 안드로이드 뒤로가기: 선수 상세 닫기 → 대진표 탭으로 → 두 번 누르면 종료 */
+let lastBack = 0;
+if (NATIVE && CAP.addListener) {
+  CAP.addListener('App', 'backButton', () => {
+    if (S.ui.tab === 'rank' && S.ui.playerId) { S.ui.playerId = null; save(); render(); return; }
+    if (S.ui.tab !== 'draw') { go('draw'); return; }
+    if (Date.now() - lastBack < 2000) { CAP.nativePromise('App', 'exitApp', {}); return; }
+    lastBack = Date.now(); toast('한 번 더 누르면 종료돼요');
+  });
+  // 백그라운드로 가면 마이크 끄기
+  CAP.addListener('App', 'pause', () => audioStop());
+}
 window.addEventListener('pagehide', audioStop);
 document.addEventListener('visibilitychange', () => { if (document.hidden) audioStop(); });
 render();
